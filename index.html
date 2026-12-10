@@ -533,7 +533,7 @@ var PUBLIC = true;
     return {main:main,cities:cities.filter(function(c,i){return cities.indexOf(c)===i;})};
   }
   function wxStrip(){
-    var tk=todayKey();
+    var tk=(S.tab==='home'&&S.hday)||todayKey();
     return '<div class="wx">'+DAYS.map(function(dk){
       var m=dayMainKeys(dk), d=m.main?jDay(m.main,ISO[dk]):null, x=m.main?ecDay(m.main,ISO[dk]):null, e=d?JWX(d.c):(x?WMO(x.c):['·','']), sm=same(d,x), hd='<div class="d">'+esc(dk.slice(0,5))+' '+esc(dk.slice(6,7))+'</div>';
       var tp=function(o){return (o.mx!==''?esc(o.mx)+'°':'-')+'/'+(o.mn!==''?esc(o.mn)+'°':'-');}, pp=function(o){return o.p!==''?esc(o.p)+'%':'-';};
@@ -670,17 +670,17 @@ var PUBLIC = true;
     home:function(d){
       var now=new Date();now.setHours(0,0,0,0);var diff=Math.round((START-now)/864e5);
       var label=diff>0?'D-'+diff:(now<=END?'여행 '+(1-diff)+'일차':'여행 완료'), tk=todayKey();
-      var list=dayItems(tk||DAYS[0]), ck=ckList(d), dn=ck.filter(function(c){return isOn(c['완료']);}).length, pct=ck.length?Math.round(dn*100/ck.length):0;
+      var hd=(S.hday&&DAYS.indexOf(S.hday)>=0)?S.hday:(tk||DAYS[0]), list=dayItems(hd), ck=ckList(d), dn=ck.filter(function(c){return isOn(c['완료']);}).length, pct=ck.length?Math.round(dn*100/ck.length):0;
       var nx='';
-      if(tk){var h=new Date(),hm=('0'+h.getHours()).slice(-2)+':'+('0'+h.getMinutes()).slice(-2);var n=list.filter(function(r){return r['시간']>=hm;})[0];if(n)nx='<h2>다음 일정</h2>'+item(n);}
+      if(tk&&hd===tk){var h=new Date(),hm=('0'+h.getHours()).slice(-2)+':'+('0'+h.getMinutes()).slice(-2);var n=list.filter(function(r){return r['시간']>=hm;})[0];if(n)nx='<h2>다음 일정</h2>'+item(n);}
       var sgs=(d.suggestions||[]).filter(function(s){return !s['상태'];}).length;
       return wxStrip()+
-        (tk?'<h2 style="margin-top:2px">'+esc(tk)+' 오늘 동선</h2>'+mapBlock(tk):'')+
         '<div class="card hero"><div class="small">12/12(토) 11:55 인천 → 14:00 고베공항</div><div class="big">'+label+'</div><div class="small">교토 2박 · 고베 2박 · 12/16(수) 15:00 고베 출발</div></div>'+
         (!READY?'<div class="notice">아직 저장소가 연결되지 않아 보기만 됩니다.</div>':(S.mode!=='live'?'<div class="notice">'+(S.lastErr&&!/응답 없음|불러오지|load/i.test(S.lastErr)?'서버 오류로 마지막 저장 내용을 보여 주는 중: '+esc(S.lastErr):'인터넷이 연결되지 않아 마지막으로 저장된 내용을 보여 주고 있습니다.')+'</div>':''))+nx+
         '<h2>준비 '+dn+'/'+ck.length+'</h2><div class="card tap" data-go="checklist"><div class="bar"><i style="width:'+pct+'%"></i></div><div class="muted" style="margin-top:6px">'+pct+'% 완료 · 남은 항목 '+(ck.length-dn)+'개</div></div>'+
         (sgs?'<div class="card tap" data-go="suggestions"><b>💡 가 볼 만한 곳 '+sgs+'곳</b><div class="muted">일정에 넣으면 무엇이 바뀌는지 미리 보고 반영할 수 있습니다</div></div>':'')+
-        '<h2>'+esc(tk||DAYS[0])+(tk?' 오늘':' 첫날')+' 일정</h2>'+(list.map(item).join('')||'<div class="empty">일정 없음</div>');
+        '<h2 id="homeDay">'+esc(hd)+(hd===tk?' 오늘':(hd===DAYS[0]&&!tk?' 첫날':''))+' 일정'+(S.hday&&S.hday!==(tk||DAYS[0])?' <button class="go" data-hday="" style="margin-left:6px;font-size:12px;padding:3px 9px">'+(tk?'오늘로':'첫날로')+'</button>':'')+'</h2>'+(list.map(item).join('')||'<div class="empty">일정 없음</div>')+
+        '<h2>'+esc(hd)+' 동선 지도</h2>'+mapBlock(hd);
     },
     itinerary:function(d){
       var ds=days(); if(!S.day||ds.indexOf(S.day)<0) S.day=todayKey()||ds[0];
@@ -1274,7 +1274,7 @@ var PUBLIC = true;
   $('modal').addEventListener('click',function(e){if(e.target.id==='modal')hide();});
 
   document.addEventListener('click',function(e){
-    var el=e.target.closest('[data-tab],[data-go],[data-day],[data-edit],[data-check],[data-copy],[data-wx],[data-sg],[data-exp],[data-route],[data-jf],[data-jd],[data-photo],[data-jedit],[data-print],[data-rclose],[data-jmore],[data-jretry],[data-info]');if(!el||el.closest('#sheet')&&!el.dataset.copy)return;
+    var el=e.target.closest('[data-tab],[data-go],[data-day],[data-edit],[data-check],[data-copy],[data-wx],[data-sg],[data-exp],[data-route],[data-jf],[data-jd],[data-photo],[data-jedit],[data-print],[data-rclose],[data-jmore],[data-jretry],[data-info],[data-hday]');if(!el||el.closest('#sheet')&&!el.dataset.copy)return;
     var ds=el.dataset;
     if(ds.tab||ds.go){if(ds.gday)S.day=ds.gday;S.tab=ds.tab||ds.go;try{localStorage.setItem('tripTab',S.tab);}catch(x){}window.scrollTo(0,0);render();}
     else if(ds.day){S.day=ds.day;render();}
@@ -1288,7 +1288,8 @@ var PUBLIC = true;
     else if(ds.jmore){var tx=el.previousElementSibling;if(tx){var c=tx.classList.toggle('clamp');el.textContent=c?'더보기':'접기';}}
     else if(ds.jretry){var pj=(S.jpend||[]).filter(function(x){return x.ID===ds.jretry;})[0];if(pj){pj.failed=false;render();sendJournal(pj);}}
     else if(ds.print){window.print();}
-    else if(ds.wx){openWx(ds.wx);}
+    else if(ds.wx){if(S.tab==='home'){S.hday=ds.wx;render();}openWx(ds.wx);}
+    else if(ds.hday!==undefined){S.hday='';render();}
     else if(ds.sg){openSuggestion(ds.sg,ds.opt);}
     else if(ds.exp){if(!READY){toast('아직 저장소가 연결되지 않아 고칠 수 없습니다');return;}openExp(ds.exp);}
     else if(ds.check){var cid=ds.check;write({action:'check',id:cid},'',function(D){(D.checklist||[]).forEach(function(c){if(c.ID===cid)c['완료']=String(c['완료']).toUpperCase()==='TRUE'?'FALSE':'TRUE';});}).catch(function(){});}
