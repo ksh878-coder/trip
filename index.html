@@ -389,14 +389,14 @@ var PUBLIC = true;
   }
   function apply(d,force){
     var j=JSON.stringify([d.itinerary,d.checklist,d.reservations,d.transport,d.suggestions,d.expenses,d.summary,d.log,d.journal]);
-    var changed=j!==S.last; S.last=j; S.data=d; S.mode='live'; if(d.ver)S.ver=d.ver; autoSuggest();
+    var changed=j!==S.last; S.last=j; S.data=d; S.mode='live'; S.lastErr=''; if(d.ver)S.ver=d.ver; autoSuggest();
     try{localStorage.setItem('tripCache',JSON.stringify(d));}catch(e){}
     syncIdle(); if((changed||force)&&!S.modal){ if(!force&&document.querySelector('.routebox')) S.pending=true; else render(); }
   }
   function refresh(force){
     if(!READY||S.busy||S.modal||document.hidden) return;
     var full=force||!S.ver||Date.now()-(S.fullAt||0)>120000;
-    api(full?{action:'get'}:{action:'get',ver:S.ver}).then(function(d){ if(d&&d.same){S.ver=d.ver;S.mode='live';return;} S.fullAt=Date.now(); apply(d,!!force);},function(){ if(S.mode==='live'){S.mode='cache';} syncIdle(); });
+    api(full?{action:'get'}:{action:'get',ver:S.ver}).then(function(d){ if(d&&d.same){S.ver=d.ver;S.mode='live';return;} S.fullAt=Date.now(); apply(d,!!force);},function(err){ S.lastErr=err&&err.message||''; if(S.mode==='live'){S.mode='cache';} syncIdle(); if(S.tab==='home'&&!S.modal)render(); });
   }
   function write(params,okMsg,local){
     if(!READY){toast('아직 저장소가 연결되지 않아 저장할 수 없습니다');return Promise.reject();}
@@ -677,7 +677,7 @@ var PUBLIC = true;
       return wxStrip()+
         (tk?'<h2 style="margin-top:2px">'+esc(tk)+' 오늘 동선</h2>'+mapBlock(tk):'')+
         '<div class="card hero"><div class="small">12/12(토) 11:55 인천 → 14:00 고베공항</div><div class="big">'+label+'</div><div class="small">교토 2박 · 고베 2박 · 12/16(수) 15:00 고베 출발</div></div>'+
-        (!READY?'<div class="notice">아직 저장소가 연결되지 않아 보기만 됩니다.</div>':(S.mode!=='live'?'<div class="notice">인터넷이 연결되지 않아 마지막으로 저장된 내용을 보여 주고 있습니다.</div>':''))+nx+
+        (!READY?'<div class="notice">아직 저장소가 연결되지 않아 보기만 됩니다.</div>':(S.mode!=='live'?'<div class="notice">'+(S.lastErr&&!/응답 없음|불러오지|load/i.test(S.lastErr)?'서버 오류로 마지막 저장 내용을 보여 주는 중: '+esc(S.lastErr):'인터넷이 연결되지 않아 마지막으로 저장된 내용을 보여 주고 있습니다.')+'</div>':''))+nx+
         '<h2>준비 '+dn+'/'+ck.length+'</h2><div class="card tap" data-go="checklist"><div class="bar"><i style="width:'+pct+'%"></i></div><div class="muted" style="margin-top:6px">'+pct+'% 완료 · 남은 항목 '+(ck.length-dn)+'개</div></div>'+
         (sgs?'<div class="card tap" data-go="suggestions"><b>💡 가 볼 만한 곳 '+sgs+'곳</b><div class="muted">일정에 넣으면 무엇이 바뀌는지 미리 보고 반영할 수 있습니다</div></div>':'')+
         '<h2>'+esc(tk||DAYS[0])+(tk?' 오늘':' 첫날')+' 일정</h2>'+(list.map(item).join('')||'<div class="empty">일정 없음</div>');
@@ -787,7 +787,7 @@ var PUBLIC = true;
   }
   function render(){
     $('nav').innerHTML=TABS.map(function(t){return '<button data-tab="'+t.k+'" class="'+(S.tab===t.k?'on':'')+'"><span class="ic">'+t.ic+'</span>'+t.t+'</button>';}).join('');
-    $('fab').style.display=(FORMS[S.tab]||S.tab==='expenses'||S.tab==='journal')?'block':'none';
+    $('fab').style.display='none'; // 추가는 AI 비서·각 탭의 입력 버튼으로
     $('aiBtn').style.display=READY?'block':'none'; $('aiBtn').classList.toggle('up',$('fab').style.display==='block');
     $('whoBtn').textContent=me?me+' 님':'이름 선택';
     killMaps();
@@ -915,15 +915,18 @@ var PUBLIC = true;
     if(!me){askName(function(){openExp(id);});return;}
     var e=id?(S.data.expenses||[]).filter(function(x){return x.ID===id;})[0]:null;
     var now=new Date(), st={ID:id||'',날짜:e?e['날짜']:(todayKey()||DAYS[0]),시간:e?e['시간']:('0'+now.getHours()).slice(-2)+':'+('0'+now.getMinutes()).slice(-2),
-      분류:e?e['분류']:'',amt:e?String(Math.abs(n0(e['금액(엔)']))||''):'',결제수단:e?e['결제수단']:'현금',결제자:e?e['결제자']:me,상호명:e?e['상호명']:'',메모:e?e['메모']:''};
+      분류:e?e['분류']:'',cur:(e&&!n0(e['금액(엔)'])&&n0(e['원화']))?'원':'엔',amt:e?String(Math.abs(n0(e['금액(엔)'])||n0(e['원화'])))||'':'',결제수단:e?e['결제수단']:'현금',결제자:e?e['결제자']:me,상호명:e?e['상호명']:'',메모:e?e['메모']:''};
     var rate=estRate(e?e['결제수단']:'현금'), drawn=false, fresh=!!id;
+    var CN=CATS.map(function(c){return c[0];}); st.etc=!!st.분류&&(st.분류==='기타'||CN.indexOf(st.분류)<0); st.custom=st.etc&&st.분류!=='기타'?st.분류:'';
     function draw(){
-      var a=Number(st.amt||0);
+      var a=Number(st.amt||0), won=st.cur==='원';
       show.keep=drawn; drawn=true;
       show('<h3>'+(id?'지출 수정':'지출 입력')+'</h3>'+
-        '<div class="sec">분류</div><div class="grid4">'+CATS.map(function(c){return '<button class="opt'+(st.분류===c[0]?' on':'')+'" data-c="'+esc(c[0])+'"><span class="em">'+c[1]+'</span>'+esc(c[0])+'</button>';}).join('')+'</div>'+
-        '<div class="sec">금액 (엔)</div><div class="amt">¥'+fmt(a)+(rate&&a?'<small>≈ '+fmt(a*rate/100)+'원 (100엔 '+rate+')</small>':'')+'</div>'+
-        '<div class="chipsw" style="margin-top:6px">'+[100,500,1000,5000,10000].map(function(v){return '<button class="chip" data-add="'+v+'">+'+fmt(v)+'</button>';}).join('')+'</div>'+
+        '<div class="sec">분류</div><div class="grid4">'+CATS.map(function(c){var on=c[0]==='기타'?st.etc:(!st.etc&&st.분류===c[0]);return '<button class="opt'+(on?' on':'')+'" data-c="'+esc(c[0])+'"><span class="em">'+c[1]+'</span>'+esc(c[0])+'</button>';}).join('')+'</div>'+
+        (st.etc?'<input id="catIn" style="margin-top:6px" maxlength="20" placeholder="분류 직접 입력 (예: 기념품, 약국)" value="'+esc(st.custom)+'">':'')+
+        '<div class="sec">금액</div><div class="chips"><button class="chip'+(won?'':' on')+'" data-cur="엔">¥ 엔화</button><button class="chip'+(won?' on':'')+'" data-cur="원">₩ 원화</button></div>'+
+        '<div class="amt">'+(won?fmt(a)+'원'+(rate&&a?'<small>≈ ¥'+fmt(a*100/rate)+'</small>':''):'¥'+fmt(a)+(rate&&a?'<small>≈ '+fmt(a*rate/100)+'원 (100엔 '+rate+')</small>':''))+'</div>'+
+        '<div class="chipsw" style="margin-top:6px">'+(won?[1000,5000,10000,50000,100000]:[100,500,1000,5000,10000]).map(function(v){return '<button class="chip" data-add="'+v+'">+'+fmt(v)+'</button>';}).join('')+'</div>'+
         '<div class="keys">'+['1','2','3','4','5','6','7','8','9','00','0','⌫'].map(function(k){return '<button data-k="'+k+'">'+k+'</button>';}).join('')+'</div>'+
         '<div class="sec">결제 수단</div><div class="grid4">'+METHODS.map(function(m){return '<button class="opt'+(st.결제수단===m[0]?' on':'')+'" data-m="'+esc(m[0])+'"><span class="em">'+m[1]+'</span>'+esc(m[0])+'</button>';}).join('')+'</div>'+
         '<div class="sec">누가 냈나요</div><div class="grid4">'+PEOPLE.concat(['공동']).map(function(p){return '<button class="opt'+(st.결제자===p?' on':'')+'" data-p="'+esc(p)+'">'+esc(p)+'</button>';}).join('')+'</div>'+
@@ -931,20 +934,21 @@ var PUBLIC = true;
         '<input id="nameIn" style="margin-top:6px" placeholder="상호명 직접 입력 (선택)" value="'+esc(st.상호명)+'">'+
         '<div class="sec">날짜</div><div class="chips">'+DAYS.map(function(d){return '<button class="chip'+(st.날짜===d?' on':'')+'" data-d="'+esc(d)+'">'+esc(d)+'</button>';}).join('')+'</div>'+
         '<div class="actions">'+(id?'<button class="btn danger" id="delBtn">삭제</button>':'')+'<button class="btn ghost" id="cancelBtn">취소</button><button class="btn" id="saveBtn">저장</button></div>');
-      var sh=$('sheet'), on=function(sel,fn){Array.prototype.forEach.call(sh.querySelectorAll(sel),function(b){b.onclick=function(){st.상호명=$('nameIn').value.trim();fn(b);draw();};});};
-      on('[data-c]',function(b){st.분류=b.dataset.c;}); on('[data-m]',function(b){st.결제수단=b.dataset.m;}); on('[data-p]',function(b){st.결제자=b.dataset.p;});
+      var sh=$('sheet'), on=function(sel,fn){Array.prototype.forEach.call(sh.querySelectorAll(sel),function(b){b.onclick=function(){st.상호명=$('nameIn').value.trim();if($('catIn'))st.custom=$('catIn').value.trim();fn(b);draw();};});};
+      on('[data-c]',function(b){st.etc=b.dataset.c==='기타';st.분류=b.dataset.c;if(st.etc)setTimeout(function(){var c=$('catIn');if(c&&!c.value)c.focus();},50);});
+      on('[data-cur]',function(b){if(st.cur!==b.dataset.cur){st.cur=b.dataset.cur;st.amt='';}}); on('[data-m]',function(b){st.결제수단=b.dataset.m;}); on('[data-p]',function(b){st.결제자=b.dataset.p;});
       on('[data-n]',function(b){st.상호명=b.dataset.n;}); on('[data-d]',function(b){st.날짜=b.dataset.d;});
       on('[data-add]',function(b){st.amt=String(Number(st.amt||0)+Number(b.dataset.add));});
-      on('[data-k]',function(b){var k=b.dataset.k;if(fresh){st.amt='';fresh=false;}if(k==='⌫')st.amt=st.amt.slice(0,-1);else if(st.amt.length<8)st.amt=(st.amt+k).replace(/^0+/,'');});
+      on('[data-k]',function(b){var k=b.dataset.k;if(fresh){st.amt='';fresh=false;}if(k==='⌫')st.amt=st.amt.slice(0,-1);else if(st.amt.length<(st.cur==='원'?9:8))st.amt=(st.amt+k).replace(/^0+/,'');});
       $('cancelBtn').onclick=hide;
       if(id)$('delBtn').onclick=function(){if(!confirm('이 지출을 삭제할까요?'))return;hide();write({action:'delete',tab:'expenses',id:id},'삭제했습니다',locDelete('expenses',id)).catch(function(){});};
       $('saveBtn').onclick=function(){
-        st.상호명=$('nameIn').value.trim();
-        var krwOnly=e&&!n0(e['금액(엔)'])&&n0(e['원화']);
-        if(!st.분류){toast('분류를 골라 주세요');return;} if(!Number(st.amt)&&!krwOnly){toast('금액을 눌러 입력해 주세요');return;}
-        var data={ID:st.ID,날짜:st.날짜,시간:st.시간,상호명:st.상호명,분류:st.분류,'금액(엔)':Number(st.amt)||'',결제자:st.결제자,결제수단:st.결제수단,메모:st.메모};
-        if(krwOnly&&!Number(st.amt)) data['원화']=n0(e['원화']);
-        hide(); write({action:'save',tab:'expenses',data:JSON.stringify(data)},'¥'+fmt(Number(st.amt))+' 기록했습니다',locUpsert('expenses',data)).catch(function(){});
+        st.상호명=$('nameIn').value.trim(); if($('catIn'))st.custom=$('catIn').value.trim();
+        if(st.etc) st.분류=st.custom||'기타';
+        if(!st.분류){toast('분류를 골라 주세요');return;} if(!Number(st.amt)){toast('금액을 눌러 입력해 주세요');return;}
+        var won=st.cur==='원', data={ID:st.ID,날짜:st.날짜,시간:st.시간,상호명:st.상호명,분류:st.분류,'금액(엔)':won?'':Number(st.amt),결제자:st.결제자,결제수단:st.결제수단,메모:st.메모};
+        if(won) data['원화']=Number(st.amt);
+        hide(); write({action:'save',tab:'expenses',data:JSON.stringify(data)},(won?fmt(Number(st.amt))+'원':'¥'+fmt(Number(st.amt)))+' 기록했습니다',locUpsert('expenses',data)).catch(function(){});
       };
     }
     draw();
@@ -970,11 +974,12 @@ var PUBLIC = true;
       return '<div class="card" style="'+(it.use?'':'opacity:.55')+'"><div class="row"><label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" data-use="'+i+'" style="width:auto"'+(it.use?' checked':'')+'>저장</label><span style="flex:1"></span>'+(it.dup?'<span class="tag shu">이미 기록됨</span>':'')+(it.취소?'<span class="tag shu">취소</span>':'')+'</div>'+
         '<input data-nm="'+i+'" value="'+esc(it.상호명)+'" style="margin:6px 0">'+
         '<div class="title">'+(it.금액!==''?'¥'+fmt(it.금액):'')+(it.원화!==''?' '+fmt(it.원화)+'원':(rate&&it.금액!==''?' <span class="muted">≈ '+fmt(it.금액*rate/100)+'원</span>':''))+' <span class="muted">'+esc(it.날짜)+' '+esc(it.시간)+'</span></div>'+
-        '<div class="grid4" style="margin-top:6px">'+CATS.map(function(c){return '<button class="opt'+(it.분류===c[0]?' on':'')+'" data-ic="'+i+'|'+esc(c[0])+'"><span class="em">'+c[1]+'</span>'+esc(c[0])+'</button>';}).join('')+'</div>'+
+        '<div class="grid4" style="margin-top:6px">'+CATS.map(function(c){var etc=it.분류&&CATS.every(function(x){return x[0]!==it.분류;});return '<button class="opt'+(it.분류===c[0]||(c[0]==='기타'&&etc)?' on':'')+'" data-ic="'+i+'|'+esc(c[0])+'"><span class="em">'+c[1]+'</span>'+esc(c[0])+'</button>';}).join('')+'</div>'+
+        ((it.분류==='기타'||(it.분류&&CATS.every(function(x){return x[0]!==it.분류;})))?'<input data-cx="'+i+'" style="margin-top:6px" maxlength="20" placeholder="분류 직접 입력 (예: 기념품, 약국)" value="'+esc(it.분류==='기타'?'':it.분류)+'">':'')+
         '<div class="grid4" style="margin-top:6px">'+PEOPLE.concat(['공동']).map(function(p){return '<button class="opt'+(it.결제자===p?' on':'')+'" data-ip="'+i+'|'+esc(p)+'">'+esc(p)+'</button>';}).join('')+'</div></div>';
     }).join('')+'<div class="actions"><button class="btn ghost" id="cancelBtn">취소</button><button class="btn" id="saveAll">선택 '+items.filter(function(x){return x.use;}).length+'건 저장</button></div>');
     var sh=$('sheet');
-    function keepNames(){Array.prototype.forEach.call(sh.querySelectorAll('[data-nm]'),function(el){items[Number(el.dataset.nm)].상호명=el.value.trim();});}
+    function keepNames(){Array.prototype.forEach.call(sh.querySelectorAll('[data-nm]'),function(el){items[Number(el.dataset.nm)].상호명=el.value.trim();});Array.prototype.forEach.call(sh.querySelectorAll('[data-cx]'),function(el){items[Number(el.dataset.cx)].분류=el.value.trim()||'기타';});}
     Array.prototype.forEach.call(sh.querySelectorAll('[data-ic]'),function(b){b.onclick=function(){keepNames();var p=b.dataset.ic.split('|');items[Number(p[0])].분류=p[1];drawPreview(items,true);};});
     Array.prototype.forEach.call(sh.querySelectorAll('[data-ip]'),function(b){b.onclick=function(){keepNames();var p=b.dataset.ip.split('|');items[Number(p[0])].결제자=p[1];drawPreview(items,true);};});
     Array.prototype.forEach.call(sh.querySelectorAll('[data-use]'),function(b){b.onchange=function(){keepNames();items[Number(b.dataset.use)].use=b.checked;drawPreview(items,true);};});
