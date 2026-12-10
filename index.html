@@ -689,14 +689,20 @@ var PUBLIC = true;
       return (d.transport||[]).map(function(r){return '<div class="card tap" data-edit="transport" data-id="'+esc(r.ID)+'"><div class="title">'+esc(r['구간'])+'</div><div style="margin:4px 0">'+(r['소요']?'<span class="tag">⏱ '+esc(r['소요'])+'</span>':'')+(r['요금(1인)']?'<span class="tag shu">'+esc(r['요금(1인)'])+'</span>':'')+'</div><div>'+esc(r['경로'])+'</div>'+(r['메모']?'<div class="muted">'+esc(r['메모'])+'</div>':'')+'</div>';}).join('');
     },
     suggestions:function(d){
-      var l=(d.suggestions||[]).slice().sort(function(a,b){return (String(a.ID).charAt(0)==='a'?0:1)-(String(b.ID).charAt(0)==='a'?0:1);}), src=d.sources||[], pr=d.principles||[];
+      var rk=function(s){var c=String(s.ID).charAt(0);return c==='r'?0:c==='a'?1:2;};
+      var l=(d.suggestions||[]).slice().sort(function(a,b){return rk(a)-rk(b)||String(b.ID).localeCompare(String(a.ID));}), src=d.sources||[], pr=d.principles||[], rq=(d.requests||[]).filter(function(q){return q['요청']&&q['요청'].charAt(0)!=='(';});
       var head='<div class="card noprint"><div class="row" style="align-items:center"><div style="flex:1"><b>✨ 제미나이 추천</b><div class="muted" style="font-size:12.5px">'+(S.sugBusy?'유튜브·블로그 검색해서 추천 만드는 중… (1~2분)':(d.sugAt?esc(String(d.sugAt).slice(5))+' 업데이트'+(d.sugMode==='nosearch'?' · 검색 없이 제미나이 지식으로 만듦':' · 유튜브·블로그 검색 기반'):'아직 추천을 받지 않았습니다')+' · 하루 한 번 자동')+'</div></div>'+
         '<button class="go" id="sugBtn"'+(S.sugBusy||!READY?' disabled':'')+'>🔄 새로 추천받기</button></div>'+
+        '<div style="margin-top:10px"><textarea id="sugReq" maxlength="300" style="min-height:58px" placeholder="원하는 추천을 적어 주세요 (예: 비 오는 날 고베 실내 체험)">'+esc(S.sugDraft||'')+'</textarea>'+
+        '<button class="btn" id="sugReqBtn" style="width:100%;margin-top:6px"'+(S.sugBusy||!READY?' disabled':'')+'>'+(S.sugBusy==='req'?'추천 찾는 중… (1~2분)':'💬 이 내용으로 추천받기')+'</button>'+
+        '<div class="muted" style="font-size:11.5px;margin-top:4px">요청 내용·우리 여행 원칙·유튜버/블로그를 근거로 추천하고, 기록은 시트 "추천요청" 탭에 남아 AI 비서도 참고합니다.</div></div>'+
+        (rq.length?'<div style="margin-top:8px">'+rq.slice(0,5).map(function(q,i){return '<details'+(i===0?' open':'')+' style="border-top:1px dashed var(--line);padding:6px 0"><summary style="font-size:13.5px"><b>💬 '+esc(q['요청'])+'</b> <span class="muted">· '+esc(q['요청자'])+' '+esc(String(q['일시']).slice(5))+'</span></summary>'+
+          '<div style="white-space:pre-wrap;font-size:13.5px;margin-top:4px">'+esc(q['답변']||'')+'</div>'+(q['새제안']?'<div class="muted" style="font-size:12px;margin-top:4px">아래 제안에 추가: '+esc(String(q['새제안']).replace(/(^|\/ )[ar]\d+ /g,'$1'))+'</div>':'')+'</details>';}).join('')+'</div>':'')+
         (src.length?'<details style="margin-top:8px"><summary class="muted" style="font-size:13px">참고한 유튜브·블로그 '+src.length+'개</summary>'+src.map(function(s){return '<div style="padding:6px 0;border-top:1px dashed var(--line);font-size:13px"><span class="tag">'+esc(s['종류']||'')+'</span>'+(s['링크']?'<a target="_blank" rel="noopener" href="'+esc(s['링크'])+'">'+esc(s['제목'])+'</a>':esc(s['제목']))+(s['출처']?' <span class="muted">· '+esc(s['출처'])+'</span>':'')+(s['요약']?'<div class="muted">'+esc(s['요약'])+'</div>':'')+'</div>';}).join('')+'</details>':'')+
         (pr.length?'<details style="margin-top:6px"><summary class="muted" style="font-size:13px">제미나이가 지키는 우리 여행 원칙 '+pr.length+'개</summary><ol style="margin:6px 0 0 18px;padding:0;font-size:13px">'+pr.map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ol><div class="muted" style="font-size:11.5px">원칙은 여행 시트의 "여행원칙" 탭에서 고칠 수 있습니다.</div></details>':'')+'</div>';
-      return head+'<p class="muted">버튼을 누르면 일정이 어떻게 바뀌는지 먼저 보여 드리고, 확인을 누를 때만 반영됩니다. ✨표시는 제미나이 추천입니다.</p>'+
+      return head+'<p class="muted">버튼을 누르면 일정이 어떻게 바뀌는지 먼저 보여 드리고, 확인을 누를 때만 반영됩니다. ✨는 자동 추천, 💬는 직접 요청한 추천입니다.</p>'+
         l.map(function(s){var opts=[];try{opts=JSON.parse(s['옵션']||'[]');}catch(e){}
-          return '<div class="card"><div class="row"><div style="flex:1"><div class="title">'+(String(s.ID).charAt(0)==='a'?'✨ ':'')+esc(s['이름'])+'</div><span class="tag">'+esc(s['지역'])+'</span><span class="tag shu">'+esc(s['종류'])+'</span>'+(s['상태']?'<span class="tag ok">'+esc(String(s['상태']).split(' (')[0])+'</span>':'')+'</div>'+
+          return '<div class="card"><div class="row"><div style="flex:1"><div class="title">'+(String(s.ID).charAt(0)==='a'?'✨ ':String(s.ID).charAt(0)==='r'?'💬 ':'')+esc(s['이름'])+'</div><span class="tag">'+esc(s['지역'])+'</span><span class="tag shu">'+esc(s['종류'])+'</span>'+(s['상태']?'<span class="tag ok">'+esc(String(s['상태']).split(' (')[0])+'</span>':'')+'</div>'+
             (s['장소']?'<a class="go" target="_blank" rel="noopener" href="'+dirUrl(query(s))+'">길찾기</a>':'')+'</div>'+
             (s['이유']?'<div style="margin-top:6px">'+esc(s['이유'])+'</div>':'')+
             '<div class="muted" style="margin-top:4px">'+esc(s['예약·휴무'])+(s['전화']?' · '+esc(s['전화']):'')+'</div>'+
@@ -775,6 +781,8 @@ var PUBLIC = true;
     var sb=$('smsBtn'); if(sb) sb.onclick=openSms;
     var rb=$('rateBtn'); if(rb) rb.onclick=openRate;
     var sb=$('sugBtn'); if(sb) sb.onclick=function(){runSuggest(true);};
+    var sr=$('sugReq'); if(sr) sr.oninput=function(){S.sugDraft=sr.value;};
+    var srb=$('sugReqBtn'); if(srb) srb.onclick=function(){var v=String(($('sugReq')||{}).value||'').trim(); if(!v){toast('원하는 추천 내용을 적어 주세요');return;} S.sugDraft=v; runSuggest(true,v);};
     var jb=$('jNew'); if(jb) jb.onclick=function(){openJournal(S.jdraft&&S.jdraft.ID&&S.jdraft.edit?S.jdraft.ID:null);};
     var jr=$('jResume'); if(jr) jr.onclick=function(){openJournal(S.jdraft.edit?S.jdraft.ID:null);};
   }
@@ -1088,7 +1096,7 @@ var PUBLIC = true;
 
   /* ---------- 제미나이 대화형 수정 ---------- */
   var AIT={itinerary:'일정',checklist:'준비',reservations:'예약',transport:'교통',expenses:'경비',journal:'기록'};
-  var AIEX={any:['오늘 일정과 준비할 것 알려줘','내일 날씨 보고 일정 점검해줘','예약해야 하는데 아직 안 한 것 있어?','지금까지 쓴 돈 정리해줘'],itinerary:['13일 점심을 아들이 좋아할 라멘집으로 바꿔줘','15일 오후 일정을 1시간씩 늦춰줘','비 오는 날 실내 일정으로 바꿀 만한 곳 추천해줘'],
+  var AIEX={any:['오늘 일정과 준비할 것 알려줘','내일 날씨 보고 일정 점검해줘','예약해야 하는데 아직 안 한 것 있어?','지금까지 쓴 돈 정리해줘','최근 추천 중 일정에 넣기 좋은 것 골라줘'],itinerary:['13일 점심을 아들이 좋아할 라멘집으로 바꿔줘','15일 오후 일정을 1시간씩 늦춰줘','비 오는 날 실내 일정으로 바꿀 만한 곳 추천해줘'],
     checklist:['어린이 여행 준비물 중 빠진 것 추가해줘','완료 안 된 준비물 알려줘'],reservations:['예약 목록에서 날짜가 빠진 것 알려줘'],transport:['고베공항에서 교토 가는 방법 정리해줘'],
     expenses:['오늘 편의점에서 현금 680엔 썼어','음식에 쓴 돈 합계 알려줘'],journal:['어제 기록에 오타 고쳐줘']};
   function aiTab(){return S.tab==='home'||S.tab==='suggestions'?'all':(AIT[S.tab]?S.tab:'all');}
@@ -1100,11 +1108,12 @@ var PUBLIC = true;
       if(c.op==='delete')return '<div class="ci">'+tg+'<s>'+esc(rowLabel(c.tab,cur)||c.id)+'</s></div>';
       return '<div class="ci">'+tg+esc(rowLabel(c.tab,cur))+Object.keys(c.set).map(function(k){return '<div class="muted" style="margin-left:6px">· '+esc(k)+': '+(cur&&cur[k]?'<s>'+esc(cur[k])+'</s> → ':'')+'<b style="color:var(--ink)">'+esc(c.set[k])+'</b></div>';}).join('')+'</div>';}).join('')+'</div>';
   }
-  function runSuggest(force){
-    if(!READY||S.sugBusy) return; S.sugBusy=true; if(S.tab==='suggestions'&&!S.modal) render();
-    api({action:'suggest',force:force?1:'',user:me,_ms:240000}).then(function(d){S.sugBusy=false;
+  function runSuggest(force,req){
+    if(!READY||S.sugBusy) return; S.sugBusy=req?'req':true; if(S.tab==='suggestions'&&!S.modal) render();
+    var q={action:'suggest',force:force?1:'',user:me,_ms:240000}; if(req) q.req=req;
+    api(q).then(function(d){S.sugBusy=false; if(req&&d&&d.itinerary) S.sugDraft='';
       if(d&&d.skipped){if(force)toast('방금 받은 추천이 있습니다');if(S.tab==='suggestions'&&!S.modal)render();return;}
-      if(d&&d.itinerary){apply(d,true);toast('새 추천 '+(d.suggested||0)+'개를 받았습니다'+(d.mode==='nosearch'?' (검색 없이)':''));}
+      if(d&&d.itinerary){apply(d,true);toast((req?'요청 추천 ':'새 추천 ')+(d.suggested||0)+'개를 받았습니다'+(d.mode==='nosearch'?' (검색 없이)':''));}
       else if(d&&d.reply===undefined&&!d.suggested){toast('서버가 이전 버전입니다. 코드 재배포가 필요합니다');}
       if(S.tab==='suggestions'&&!S.modal)render();
     },function(e){S.sugBusy=false;if(force)toast('추천 받기 실패: '+((e&&e.message)||''));if(S.tab==='suggestions'&&!S.modal)render();});
