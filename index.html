@@ -448,7 +448,10 @@ var PUBLIC = true;
   function todayKey(){var hm=location.hash.match(/date=(\d+\/\d+)/);if(hm){return DAYS.filter(function(x){return x.indexOf(hm[1]+'(')===0;})[0]||null;}var n=new Date(),p=(n.getMonth()+1)+'/'+n.getDate()+'(';return DAYS.filter(function(x){return x.indexOf(p)===0;})[0]||null;}
   function days(){var s={};DAYS.forEach(function(x){s[x]=1;});(S.data.itinerary||[]).forEach(function(r){if(r['날짜'])s[r['날짜']]=1;});return Object.keys(s).sort();}
   function byTime(a,b){return (a['날짜']+a['시간']).localeCompare(b['날짜']+b['시간']);}
-  function estRate(pay){var s=(S.data&&S.data.summary)||{};return (pay==='현금'&&n0(s.rate))||n0(s.fx)||n0(s.rate);}
+  function estRate(pay){var s=(S.data&&S.data.summary)||{};if(!n0(s.fx))fxClient();return (pay==='현금'&&n0(s.rate))||n0(s.fx)||n0(s.rate)||n0(S.fxc);}
+  // 서버 환율이 아직 없을 때: 휴대폰에서 직접 최신 환율을 받아 둠(화면 표시용)
+  function fxClient(){if(S.fxc||S.fxBusy)return;try{var c=JSON.parse(localStorage.getItem('fxc')||'null');if(c&&Date.now()-c.t<6*3600e3){S.fxc=c.v;return;}}catch(e){}
+    S.fxBusy=1;fetch('https://api.frankfurter.dev/v1/latest?base=JPY&symbols=KRW').then(function(r){return r.json();}).then(function(j){var k=j&&j.rates&&Number(j.rates.KRW);if(k){S.fxc=Math.round(k*10000)/100;try{localStorage.setItem('fxc',JSON.stringify({v:S.fxc,t:Date.now()}));}catch(e){}if(S.tab==='expenses')render();}}).catch(function(){});}
   function ll(r){var m=String(r['좌표']||'').match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);return m?[Number(m[1]),Number(m[2])]:null;}
   function shortName(r){return String(r['장소']||r['일정']||r['이름']||'').replace(/\s*\(.*\)\s*$/,'');}
   function query(r){var p=String(r['장소']||'').match(/\(([^)]+)\)/);return p?p[1]:(r['장소']||r['일정']||r['이름']||'');}
@@ -726,14 +729,14 @@ var PUBLIC = true;
     },
     expenses:function(d){
       var s=d.summary||{}, l=(d.expenses||[]).slice(), by={}, byp={}, totY=0, totK=0;
-      var yK=0,kOnly=0;l.forEach(function(e){var y=n0(e['금액(엔)']),k=n0(e['원화']);if(y&&!k)k=Math.round(y*estRate(e['결제수단'])/100);totY+=y;totK+=k;if(y)yK+=k;else kOnly+=k;var c=e['분류']||'기타';by[c]=(by[c]||0)+k;var p=e['결제자']||'미정';byp[p]=(byp[p]||0)+k;});
+      var yK=0,kOnly=0,byY={};l.forEach(function(e){var y=n0(e['금액(엔)']),k=n0(e['원화']);if(y&&!k)k=Math.round(y*estRate(e['결제수단'])/100);totY+=y;totK+=k;if(y)yK+=k;else kOnly+=k;var c=e['분류']||'기타';by[c]=(by[c]||0)+k;byY[c]=(byY[c]||0)+y;var p=e['결제자']||'미정';byp[p]=(byp[p]||0)+k;});
       var maxC=Math.max.apply(null,[1].concat(Object.keys(by).map(function(k){return by[k];})));
       var groups={};l.sort(function(a,b){return (String(b['날짜'])+b['시간']).localeCompare(String(a['날짜'])+a['시간']);}).forEach(function(e){(groups[e['날짜']||'날짜 없음']=groups[e['날짜']||'날짜 없음']||[]).push(e);});
       var em={};CATS.forEach(function(c){em[c[0]]=c[1];});
       return '<div class="bigbtns"><button class="bigbtn" id="cashBtn">💴 현금·직접 입력</button><button class="bigbtn ai" id="smsBtn">📋 카드 문자 붙여넣기</button></div>'+
         '<div class="stat"><div class="card"><div class="muted">총 지출</div><div class="n" style="font-size:16px">'+fmt(totK)+'원</div><div class="muted" style="font-size:11px">원화 합계 · 1인당 '+fmt(totK/3)+'원</div></div><div class="card"><div class="muted">엔화 지출</div><div class="n" style="font-size:16px">¥'+fmt(totY)+'</div><div class="muted" style="font-size:11px">≈ '+fmt(yK)+'원</div></div><div class="card"><div class="muted">원화 지출</div><div class="n" style="font-size:16px">'+fmt(kOnly)+'원</div><div class="muted" style="font-size:11px">원화로 결제한 금액</div></div></div>'+
         '<div class="card" style="margin-top:10px"><div class="row" style="align-items:center"><div style="flex:1"><b>환율 자동 적용</b><div class="muted">카드: 사용한 날짜의 환율로 자동 계산'+(s.fx?' (최근 100엔 = '+esc(s.fx)+'원'+(s.fxDate?' · '+esc(String(s.fxDate).slice(5))+' 기준':'')+')':'')+'</div><div class="muted">현금: '+(s.rate?'환전 환율 100엔 = '+esc(s.rate)+'원':'환전 환율을 넣으면 그 값으로 계산')+'</div></div><button class="go" id="rateBtn">현금 환율</button></div></div>'+
-        (Object.keys(by).length?'<div class="card"><div class="muted" style="margin-bottom:4px">분류별 (원화 환산)</div>'+CATS.concat(Object.keys(by).filter(function(k){return !CATS.some(function(c){return c[0]===k;});}).map(function(k){return [k,'➕'];})).filter(function(c){return by[c[0]];}).map(function(c){return '<div class="catbar"><span style="width:86px">'+c[1]+' '+esc(c[0])+'</span><span class="b"><i style="width:'+Math.round(by[c[0]]*100/maxC)+'%"></i></span><b>'+fmt(by[c[0]])+'원</b></div>';}).join('')+
+        (Object.keys(by).length?'<div class="card"><div class="muted" style="margin-bottom:4px">분류별 (원화 환산)</div>'+CATS.concat(Object.keys(by).filter(function(k){return !CATS.some(function(c){return c[0]===k;});}).map(function(k){return [k,'➕'];})).filter(function(c){return by[c[0]]||byY[c[0]];}).map(function(c){return '<div class="catbar"><span style="width:86px">'+c[1]+' '+esc(c[0])+'</span><span class="b"><i style="width:'+Math.round(by[c[0]]*100/maxC)+'%"></i></span><b>'+(by[c[0]]?fmt(by[c[0]])+'원':'¥'+fmt(byY[c[0]]))+'</b></div>';}).join('')+
           '<div style="margin-top:6px">'+Object.keys(byp).map(function(p){return '<span class="tag">'+esc(p)+' '+fmt(byp[p])+'원</span>';}).join('')+'</div></div>':'')+
         Object.keys(groups).map(function(g){return '<h2>'+esc(g)+'</h2>'+groups[g].map(function(e){var k=n0(e['원화']);
           return '<div class="card tap" data-exp="'+esc(e.ID)+'"><div class="row"><div style="font-size:20px">'+(em[e['분류']]||'➕')+'</div><div style="flex:1;min-width:0"><div class="title">'+esc(e['상호명']||e['분류'])+'</div><div class="muted">'+esc(e['시간'])+' · '+esc(e['결제자'])+' · '+esc(e['결제수단'])+(e['메모']?' · '+esc(e['메모']):'')+'</div></div><div style="text-align:right">'+expAmt(e)+'</div></div></div>';}).join('');}).join('')+
