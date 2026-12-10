@@ -172,6 +172,7 @@ window.onerror=function(m,s,l,c){try{if(/^Script error\.?$/i.test(String(m))&&!l
   .aiex{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.aiex button{border:1px solid var(--line);background:#fff;border-radius:16px;padding:6px 10px;font-size:12.5px}
   .info-img{width:100%;height:200px;object-fit:cover;border-radius:12px;background:#e9e5dc;display:block}
   .info-noimg{height:120px;border-radius:12px;background:linear-gradient(135deg,#e9eef6,#f3ead8);display:flex;align-items:center;justify-content:center;font-size:40px}
+  .fee{display:inline-block;margin-top:5px;padding:3px 8px;border-radius:8px;background:#fff6dc;color:#7a5600;font-size:12.5px;font-weight:700}
   .daygrid{display:grid;gap:6px;margin:4px 0 10px}
   .dchip{border:1px solid var(--line);background:#fff;border-radius:12px;padding:6px 2px;display:flex;flex-direction:column;align-items:center;line-height:1.25;color:var(--ink);min-width:0}
   .dchip b{font-size:13px}.dchip span{font-size:11.5px;color:var(--sub);white-space:nowrap}
@@ -655,7 +656,8 @@ var PUBLIC = true;
     var n=numOf(r);
     return '<div class="card tap" data-info="'+esc(r.ID)+'"><div class="row">'+(n?'<div class="num">'+n+'</div>':'<div style="flex:0 0 24px"></div>')+'<div class="time">'+esc(r['시간'])+'</div><div style="flex:1">'+
       '<div class="title">'+esc(r['일정'])+'</div><div style="margin-top:3px">'+(r['유형']?'<span class="tag'+(r['유형']==='식사'||r['유형']==='온천'?' shu':'')+'">'+esc(r['유형'])+'</span>':'')+(r['지역']?'<span class="tag">'+esc(r['지역'])+'</span>':'')+'</div>'+
-      (r['메모']?'<div class="muted" style="margin-top:3px">'+esc(r['메모'])+'</div>':'')+
+      (function(){var m=String(r['메모']||''),fee=[],rest=[];m.split(/\n/).forEach(function(l){if(/^\s*💴/.test(l))fee.push(l.trim());else if(l.trim())rest.push(l);});
+        return (rest.length?'<div class="muted" style="margin-top:3px">'+esc(rest.join(' '))+'</div>':'')+fee.map(function(f){return '<div class="fee">'+esc(f)+'</div>';}).join('');})()+
       (r['수정자']&&r['수정시각']?'<div class="muted" style="font-size:11.5px;margin-top:3px">✎ '+esc(r['수정자'])+' · '+esc(String(r['수정시각']).slice(5))+'</div>':'')+'</div><div class="noprint" style="display:flex;flex-direction:column;gap:6px;align-self:center">'+(ll(r)?'<button class="go" data-route="'+esc(r.ID)+'">길찾기</button>':'')+'<button class="copy" data-edit="itinerary" data-id="'+esc(r.ID)+'">✎ 수정</button></div></div></div>';
   }
 
