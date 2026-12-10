@@ -733,7 +733,7 @@ var PUBLIC = true;
       var maxC=Math.max.apply(null,[1].concat(Object.keys(by).map(function(k){return by[k];})));
       var groups={};l.sort(function(a,b){return (String(b['날짜'])+b['시간']).localeCompare(String(a['날짜'])+a['시간']);}).forEach(function(e){(groups[e['날짜']||'날짜 없음']=groups[e['날짜']||'날짜 없음']||[]).push(e);});
       var em={};CATS.forEach(function(c){em[c[0]]=c[1];});
-      return '<div class="bigbtns"><button class="bigbtn" id="cashBtn">💴 현금·직접 입력</button><button class="bigbtn ai" id="smsBtn">📋 카드 문자 붙여넣기</button></div>'+
+      return '<div class="bigbtns"><button class="bigbtn" id="cashBtn">💴 현금·직접 입력</button><button class="bigbtn ai" id="smsBtn">📋 카드 문자·캡처</button></div>'+
         '<div class="stat"><div class="card"><div class="muted">총 지출</div><div class="n" style="font-size:16px">'+fmt(totK)+'원</div><div class="muted" style="font-size:11px">원화 합계 · 1인당 '+fmt(totK/3)+'원</div></div><div class="card"><div class="muted">엔화 지출</div><div class="n" style="font-size:16px">¥'+fmt(totY)+'</div><div class="muted" style="font-size:11px">≈ '+fmt(yK)+'원</div></div><div class="card"><div class="muted">원화 지출</div><div class="n" style="font-size:16px">'+fmt(kOnly)+'원</div><div class="muted" style="font-size:11px">원화로 결제한 금액</div></div></div>'+
         '<div class="card" style="margin-top:10px"><div class="row" style="align-items:center"><div style="flex:1"><b>환율 자동 적용</b><div class="muted">카드: 사용한 날짜의 환율로 자동 계산'+(s.fx?' (최근 100엔 = '+esc(s.fx)+'원'+(s.fxDate?' · '+esc(String(s.fxDate).slice(5))+' 기준':'')+')':'')+'</div><div class="muted">현금: '+(s.rate?'환전 환율 100엔 = '+esc(s.rate)+'원':'환전 환율을 넣으면 그 값으로 계산')+'</div></div><button class="go" id="rateBtn">현금 환율</button></div></div>'+
         (Object.keys(by).length?'<div class="card"><div class="muted" style="margin-bottom:4px">분류별 (원화 환산)</div>'+CATS.concat(Object.keys(by).filter(function(k){return !CATS.some(function(c){return c[0]===k;});}).map(function(k){return [k,'➕'];})).filter(function(c){return by[c[0]]||byY[c[0]];}).map(function(c){return '<div class="catbar"><span style="width:86px">'+c[1]+' '+esc(c[0])+'</span><span class="b"><i style="width:'+Math.round(by[c[0]]*100/maxC)+'%"></i></span><b>'+(by[c[0]]?fmt(by[c[0]])+'원':'¥'+fmt(byY[c[0]]))+'</b></div>';}).join('')+
@@ -955,17 +955,49 @@ var PUBLIC = true;
   }
   function openSms(){
     if(!me){askName(openSms);return;}
-    show('<h3>카드 문자 붙여넣기</h3><p class="muted">결제 문자를 길게 눌러 복사한 뒤 아래에 붙여넣으세요. 여러 건을 한 번에 넣어도 됩니다.</p><textarea id="smsIn" style="min-height:150px" placeholder="[Web발신] ○○카드 승인 ... JPY 3,200 ... FAMILYMART"></textarea>'+
-      '<div class="actions"><button class="btn ghost" id="cancelBtn">취소</button><button class="btn" id="parseBtn">정리하기</button></div>');
-    $('cancelBtn').onclick=hide;
-    $('parseBtn').onclick=function(){
-      var pd=parseSmsDetail($('smsIn').value), items=pd.items;
-      if(!items.length){toast(pd.missed?'엔화·원화 금액이 없는 문자입니다(달러 등). 현금 입력으로 넣어 주세요':'금액을 찾지 못했습니다. 문자 전체를 붙여넣어 주세요');return;}
-      if(pd.missed) toast('금액을 읽지 못한 문자 '+pd.missed+'건은 빠졌습니다');
+    var st={imgs:[],busy:false,text:''};
+    function draw(){
+      show.keep=!!st.drawn; st.drawn=true;
+      show('<h3>카드 문자·캡처로 넣기</h3><p class="muted">결제 문자를 복사해 붙여넣거나, 카드 문자·결제 앱 화면 <b>캡처 사진</b>을 넣으세요. 제미나이가 읽어서 항목을 채웁니다.</p>'+
+        '<textarea id="smsIn" style="min-height:110px" placeholder="[Web발신] ○○카드 승인 ... JPY 3,200 ... FAMILYMART">'+esc(st.text)+'</textarea>'+
+        '<div class="row" style="margin-top:8px;align-items:center;gap:8px"><label class="btn ghost" style="flex:0 0 auto;margin:0;cursor:pointer">📷 캡처 사진 넣기<input type="file" id="smsImg" accept="image/*" multiple style="display:none"></label>'+
+        '<div class="aiimgs" style="flex:1;margin:0">'+st.imgs.map(function(s,i){return '<span class="att"><img src="'+s+'" alt=""><button data-sdel="'+i+'">✕</button></span>';}).join('')+'</div></div>'+
+        (st.busy?'<div class="notice" id="smsWait" style="margin-top:8px">제미나이가 읽는 중…</div>':'')+
+        '<div class="actions"><button class="btn ghost" id="cancelBtn">취소</button><button class="btn" id="parseBtn"'+(st.busy?' disabled':'')+'>정리하기</button></div>');
+      var sh=$('sheet');
+      $('smsIn').oninput=function(){st.text=this.value;};
+      $('cancelBtn').onclick=function(){st.dead=true;hide();};
+      $('smsImg').onchange=function(){var fs=Array.prototype.slice.call(this.files||[]).slice(0,6-st.imgs.length);if(!fs.length)return;st.text=$('smsIn').value;
+        Promise.all(fs.map(prepAiImg)).then(function(a){st.imgs=st.imgs.concat(a).slice(0,6);draw();},function(e){toast(e.message||'사진을 읽지 못했습니다');});};
+      Array.prototype.forEach.call(sh.querySelectorAll('[data-sdel]'),function(b){b.onclick=function(){st.text=$('smsIn').value;st.imgs.splice(Number(b.dataset.sdel),1);draw();};});
+      $('parseBtn').onclick=function(){
+        st.text=$('smsIn').value;
+        if(!st.imgs.length){
+          var pd=parseSmsDetail(st.text);
+          if(pd.items.length){ if(pd.missed) toast('금액을 읽지 못한 문자 '+pd.missed+'건은 빠졌습니다'); finish(pd.items); return; }
+          if(!st.text.trim()){toast('문자를 붙여넣거나 캡처 사진을 넣어 주세요');return;}
+        }
+        runAi();
+      };
+    }
+    function finish(items){
       var seen=(S.data.expenses||[]).map(function(e){return String(e['원문']||'').trim();});
-      items.forEach(function(it){it.dup=seen.indexOf(String(it.원문).slice(0,400).trim())>=0;it.use=!it.dup;it.결제자=me;it.날짜=(DAYS.filter(function(x){return it.날짜&&x.indexOf(it.날짜+'(')===0;})[0])||it.날짜||todayKey()||DAYS[0];});
+      items.forEach(function(it){it.dup=!!it.원문&&seen.indexOf(String(it.원문).slice(0,400).trim())>=0;it.use=!it.dup;it.결제자=me;it.날짜=(DAYS.filter(function(x){return it.날짜&&x.indexOf(it.날짜+'(')===0;})[0])||it.날짜||todayKey()||DAYS[0];});
       drawPreview(items);
-    };
+    }
+    function runAi(){
+      st.busy=true; draw(); var t0=Date.now(), tick=setInterval(function(){var w=$('smsWait');if(!st.busy||st.dead){clearInterval(tick);return;}if(w)w.textContent='제미나이가 읽는 중… '+Math.round((Date.now()-t0)/1000)+'초';},1000);
+      var ids=st.imgs.map(function(){return 'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);});
+      var up=st.imgs.length?Promise.all(st.imgs.map(function(d,i){return fetch(API,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:TOKEN,action:'aiimg',user:me,id:ids[i],data:d})});})):Promise.resolve();
+      up.then(function(){return api({action:'smsai',text:st.text.slice(0,6000),imgs:ids.join(','),user:me,_ms:150000});},function(){throw new Error('사진을 올리지 못했습니다. 인터넷 연결을 확인해 주세요');}).then(function(r){
+        st.busy=false; if(st.dead)return;
+        if(!r||!Array.isArray(r.items)){toast('서버가 아직 이 기능을 모릅니다. 잠시 뒤 다시 시도해 주세요');draw();return;}
+        if(!r.items.length){toast('결제 내역을 찾지 못했습니다'+(r.note?': '+r.note:''));draw();return;}
+        if(r.note) toast(r.note);
+        finish(r.items.map(function(x){return {상호명:x.name||'',금액:x.jpy==null?'':(x.cancel?-x.jpy:x.jpy),원화:x.krw==null?'':(x.cancel?-x.krw:x.krw),날짜:x.date||'',시간:x.time||'',취소:!!x.cancel,분류:x.category||'기타',원문:x.raw||''};}));
+      },function(e){st.busy=false;if(st.dead)return;toast('⚠ '+((e&&e.message)||'오류')+'');draw();});
+    }
+    draw();
   }
   function drawPreview(items,again){
     var rate=n0((S.data.summary||{}).rate);
