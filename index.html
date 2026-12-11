@@ -394,7 +394,7 @@ var PUBLIC = true;
   }
   function apply(d,force){
     var j=JSON.stringify([d.itinerary,d.checklist,d.reservations,d.transport,d.suggestions,d.expenses,d.summary,d.log,d.journal]);
-    var changed=j!==S.last; S.last=j; S.data=d; S.mode='live'; S.lastErr=''; if(d.ver)S.ver=d.ver; autoSuggest();
+    var changed=j!==S.last; S.last=j; S.data=d; S.mode='live'; S.lastErr=''; if(d.ver)S.ver=d.ver; clearTimeout(BP.t); BP.t=setTimeout(briefPrepCheck,4000); autoSuggest();
     try{localStorage.setItem('tripCache',JSON.stringify(d));}catch(e){}
     syncIdle(); if((changed||force)&&!S.modal){ if(!force&&document.querySelector('.routebox')) S.pending=true; else render(); }
   }
@@ -587,20 +587,20 @@ var PUBLIC = true;
   function spots(dk){var out=[];dayItems(dk).filter(ll).forEach(function(r){out.push({r:r,p:ll(r),n:out.length+1});});return out;}
   function numOf(r){var sp=spots(r['날짜']);for(var i=0;i<sp.length;i++)if(sp[i].r.ID===r.ID)return sp[i].n;return 0;}
   function dirUrl(q){return 'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination='+encodeURIComponent(q);}
-  // ===== 아침 음성 브리핑 (여행 가이드 컨셉) =====
-  var BR={day:'',text:'',status:'',idx:0,chunks:[],rate:1.05,show:false,err:''};
-  function briefKey(day){var l=dayItems(day).map(function(r){return r['시간']+r['일정']+r['메모'];}).join('|'),h=0;for(var i=0;i<l.length;i++){h=(h*31+l.charCodeAt(i))|0;}return 'brief_'+day+'_'+h;}
+  // ===== 아침 브리핑: 여행 가이드 컨셉, 제미나이 AI 음성(자연스러운 목소리) =====
+  var BR={day:'',text:'',chunks:[],status:'',idx:0,rate:1,show:false,err:'',note:'',mode:'ai',urls:{},au:null,token:0};
+  var SILENT='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+  function briefKey(day){var l=dayItems(day).map(function(r){return r['시간']+r['일정']+r['메모'];}).join('|'),h=0;for(var i=0;i<l.length;i++){h=(h*31+l.charCodeAt(i))|0;}return 'brief2_'+day+'_'+(h>>>0).toString(36);}
   function briefBlock(day){
-    var on=BR.day===day, st=on?BR.status:'', sp=('speechSynthesis' in window);
-    var btns=!on||!st?'<button class="go" data-brief="play">🎙 가이드 브리핑 듣기</button>':
-      st==='loading'?'<button class="go" disabled>⏳ 브리핑 준비 중…</button><button class="go ghost" data-brief="stop">취소</button>':
+    var on=BR.day===day, st=on?BR.status:'';
+    var btns=!st?'<button class="go" data-brief="play">🎙 가이드 브리핑 듣기</button>':
+      st==='loading'?'<button class="go" disabled>⏳ '+esc(BR.note||'준비 중…')+'</button><button class="go ghost" data-brief="stop">취소</button>':
       st==='playing'?'<button class="go" data-brief="pause">⏸ 일시정지</button><button class="go ghost" data-brief="stop">⏹ 정지</button>':
       '<button class="go" data-brief="resume">▶ '+(BR.idx>0?'이어 듣기':'처음부터 듣기')+'</button><button class="go ghost" data-brief="stop">⏹ 처음으로</button>';
-    var prog=on&&BR.chunks.length&&st&&st!=='loading'?'<div class="muted" style="font-size:12px;margin-top:6px">'+Math.min(BR.idx+(st==='playing'?1:0),BR.chunks.length)+' / '+BR.chunks.length+' 문단 · 속도 <button class="chip'+(BR.rate<1.05?' on':'')+'" data-brief="r0.9">느리게</button><button class="chip'+(BR.rate===1.05?' on':'')+'" data-brief="r1.05">보통</button><button class="chip'+(BR.rate>1.05?' on':'')+'" data-brief="r1.25">빠르게</button></div>':'';
-    return '<div class="card brief"><div class="row" style="align-items:center;gap:8px"><div style="flex:1"><b>🧑‍✈️ 오늘의 가이드 브리핑</b><div class="muted" style="font-size:12px">날씨·명소 설명·소요시간·예약 시각을 음성으로 안내합니다</div></div></div>'+
-      '<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">'+btns+(on&&BR.text?'<button class="go ghost" data-brief="text">'+(BR.show?'대본 닫기':'📄 대본 보기')+'</button><button class="go ghost" data-brief="redo">↻ 새로 만들기</button>':'')+'</div>'+
-      (sp?'':'<div class="muted" style="font-size:12px;margin-top:6px">이 브라우저는 음성 읽기를 지원하지 않아 대본만 보여 드립니다</div>')+
-      (on&&BR.err?'<div class="muted" style="font-size:12px;margin-top:6px">'+esc(BR.err)+'</div>':'')+prog+
+    var prog=on&&BR.chunks.length&&st&&st!=='loading'?'<div class="muted" style="font-size:12px;margin-top:6px">'+(BR.mode==='ai'?'🎧 AI 음성':'🔈 기기 음성')+' · '+Math.min(BR.idx+1,BR.chunks.length)+' / '+BR.chunks.length+' 문단 · 속도 <button class="chip'+(BR.rate<1?' on':'')+'" data-brief="r0.9">느리게</button><button class="chip'+(BR.rate===1?' on':'')+'" data-brief="r1">보통</button><button class="chip'+(BR.rate>1?' on':'')+'" data-brief="r1.2">빠르게</button></div>':'';
+    return '<div class="card brief"><b>🧑‍✈️ 오늘의 가이드 브리핑</b><div class="muted" style="font-size:12px">날씨·명소 이야기·소요시간·예약 시각을 가이드 목소리로 들려드려요</div>'+
+      '<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">'+(on||!BR.status?btns:'<button class="go" data-brief="play">🎙 가이드 브리핑 듣기</button>')+(on&&BR.text?'<button class="go ghost" data-brief="text">'+(BR.show?'대본 닫기':'📄 대본 보기')+'</button><button class="go ghost" data-brief="redo">↻ 새로 만들기</button>':'')+'</div>'+
+      (on&&BR.err?'<div class="muted" style="font-size:12px;margin-top:6px">'+esc(BR.err)+'</div>':'')+(on?prog:'')+
       (on&&BR.show&&BR.text?'<div class="brieftext">'+esc(BR.text).replace(/\n/g,'<br>')+'</div>':'')+'</div>';
   }
   function briefLocal(day){ // 제미나이를 못 쓸 때: 일정 데이터로 만든 기본 브리핑
@@ -612,39 +612,94 @@ var PUBLIC = true;
   }
   function briefChunks(text){var parts=String(text).replace(/\s*\n+\s*/g,'\n').split(/(?<=[.!?。])\s+|\n/),out=[],cur='';parts.forEach(function(p){p=p.trim();if(!p)return;if((cur+' '+p).length>180&&cur){out.push(cur);cur=p;}else cur=cur?cur+' '+p:p;});if(cur)out.push(cur);return out;}
   function briefVoice(){var vs=speechSynthesis.getVoices()||[];return vs.filter(function(v){return /^ko/i.test(v.lang)&&/Yuna|유나|Google|Premium|Enhanced/i.test(v.name);})[0]||vs.filter(function(v){return /^ko/i.test(v.lang);})[0]||null;}
-  function briefSpeak(){
-    if(!('speechSynthesis' in window)){BR.status='paused';BR.show=true;render();return;}
-    speechSynthesis.cancel(); BR.status='playing'; var token=BR.token=(BR.token||0)+1;
+  function briefChunks(text){var out=[],cur='';String(text).replace(/\s*\n+\s*/g,'\n').replace(/[^.!?。\n]+[.!?。]?/g,function(sen){sen=sen.trim();if(!sen)return '';if((cur+' '+sen).length>260&&cur){out.push(cur);cur=sen;}else cur=cur?cur+' '+sen:sen;return '';});if(cur)out.push(cur);return out;}
+  function briefVoice(){var vs=(window.speechSynthesis&&speechSynthesis.getVoices())||[];return vs.filter(function(v){return /^ko/i.test(v.lang)&&/Premium|Enhanced|고급|Yuna|Google/i.test(v.name);})[0]||vs.filter(function(v){return /^ko/i.test(v.lang);})[0]||null;}
+  function b64url(b64,mime){
+    var bin=atob(b64),n=bin.length,u=new Uint8Array(n);for(var i=0;i<n;i++)u[i]=bin.charCodeAt(i);
+    if(n>4&&u[0]===82&&u[1]===73&&u[2]===70&&u[3]===70) return URL.createObjectURL(new Blob([u],{type:'audio/wav'}));
+    var m=/rate=(\d+)/.exec(mime||''),sr=m?Number(m[1]):24000,h=new DataView(new ArrayBuffer(44)),w=function(o,s){for(var k=0;k<s.length;k++)h.setUint8(o+k,s.charCodeAt(k));}; // 머리말 없는 PCM이면 WAV로 감싸기
+    w(0,'RIFF');h.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,sr,true);h.setUint32(28,sr*2,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,n,true);
+    return URL.createObjectURL(new Blob([h.buffer,u],{type:'audio/wav'}));
+  }
+  function briefRender(){if(S.tab==='itinerary'||S.tab==='home')render();}
+  function briefAudioUrl(day,i){
+    var k=briefKey(day)+'_'+i; if(BR.urls[k]) return Promise.resolve(BR.urls[k]);
+    if(BR.urls['p'+k]) return BR.urls['p'+k];
+    var pr=api({action:'briefaudio',day:day,i:i,user:me||'',_ms:120000}).then(function(r){if(!r||!r.b64)throw new Error('음성 없음');var u=b64url(r.b64,r.m);BR.urls[k]=u;return u;});
+    BR.urls['p'+k]=pr; pr.catch(function(){delete BR.urls['p'+k];}); return pr;
+  }
+  function briefPlayAI(){
+    var day=BR.day, tok=++BR.token, i=BR.idx; BR.mode='ai';
+    if(i>=BR.chunks.length){BR.status='';BR.idx=0;briefRender();return;}
+    var ready=BR.urls[briefKey(day)+'_'+i];
+    if(!ready){BR.status='loading';BR.note=i===0?'목소리 준비 중… (처음엔 10~20초)':'다음 문단 준비 중…';briefRender();}
+    briefAudioUrl(day,i).then(function(url){
+      if(tok!==BR.token)return; var au=BR.au; au.src=url; au.playbackRate=BR.rate;
+      au.onended=function(){if(tok!==BR.token)return;BR.idx++;briefPlayAI();};
+      au.onerror=function(){if(tok!==BR.token)return;briefFallback('AI 음성을 재생하지 못해 기기 음성으로 읽습니다');};
+      var pp=au.play(); BR.status='playing'; briefRender();
+      if(pp&&pp.catch)pp.catch(function(){if(tok!==BR.token)return;BR.status='paused';BR.err='▶ 버튼을 한 번 더 눌러 주세요 (아이폰 자동재생 제한)';briefRender();});
+      if(i+1<BR.chunks.length)briefAudioUrl(day,i+1).catch(function(){});
+    }).catch(function(e){ if(tok!==BR.token)return; briefFallback('AI 음성을 만들지 못해 기기 음성으로 읽습니다 ('+((e&&e.message)||'오류').slice(0,50)+')'); });
+  }
+  function briefFallback(msg){BR.err=msg;BR.mode='tts';briefSpeakTTS();}
+  function briefSpeakTTS(){
+    if(!('speechSynthesis' in window)){BR.status='paused';BR.show=true;briefRender();return;}
+    speechSynthesis.cancel(); BR.status='playing'; var tok=++BR.token;
     (function next(){
-      if(BR.token!==token||BR.status!=='playing')return;
-      if(BR.idx>=BR.chunks.length){BR.status='paused';BR.idx=0;if(S.tab==='itinerary'||S.tab==='home')render();return;}
-      var u=new SpeechSynthesisUtterance(BR.chunks[BR.idx]); u.lang='ko-KR'; u.rate=BR.rate; var v=briefVoice(); if(v)u.voice=v;
-      u.onend=function(){if(BR.token!==token)return;BR.idx++;if(S.tab==='itinerary'||S.tab==='home')render();next();};
-      u.onerror=function(e){if(BR.token!==token)return;if(e&&(e.error==='interrupted'||e.error==='canceled'))return;BR.idx++;next();};
+      if(tok!==BR.token||BR.status!=='playing')return;
+      if(BR.idx>=BR.chunks.length){BR.status='';BR.idx=0;briefRender();return;}
+      var u=new SpeechSynthesisUtterance(BR.chunks[BR.idx]);u.lang='ko-KR';u.rate=BR.rate;var v=briefVoice();if(v)u.voice=v;
+      u.onend=function(){if(tok!==BR.token)return;BR.idx++;briefRender();next();};
+      u.onerror=function(e){if(tok!==BR.token)return;if(e&&(e.error==='interrupted'||e.error==='canceled'))return;BR.idx++;next();};
       speechSynthesis.speak(u);
     })();
-    render();
+    briefRender();
   }
   function briefStart(day,force){
-    var key=briefKey(day); BR.day=day; BR.err=''; BR.idx=0;
-    if('speechSynthesis' in window){try{speechSynthesis.cancel();var w=new SpeechSynthesisUtterance('브리핑을 준비하고 있습니다.');w.lang='ko-KR';w.rate=1.1;speechSynthesis.speak(w);}catch(e){}} // 아이폰: 버튼을 누른 순간 음성 사용을 허락받기
-    var c=null; if(!force){try{c=localStorage.getItem(key);}catch(e){}}
-    if(c){BR.text=c;BR.chunks=briefChunks(c);briefSpeak();return;}
-    BR.status='loading'; BR.text=''; render(); var tok=BR.token=(BR.token||0)+1;
+    BR.token++; try{if(BR.au)BR.au.pause();if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}
+    if(!BR.au){BR.au=new Audio();BR.au.preload='auto';}
+    try{BR.au.src=SILENT;var p0=BR.au.play();if(p0&&p0.catch)p0.catch(function(){});}catch(e){} // 아이폰: 누른 순간 소리 재생을 허락받기
+    BR.day=day;BR.err='';BR.idx=0;BR.mode='ai';
+    var key=briefKey(day),c=null; if(!force){try{c=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}}
+    if(c&&c.text){BR.text=c.text;BR.chunks=c.chunks||briefChunks(c.text);briefPlayAI();return;}
+    BR.status='loading';BR.note='가이드가 대본을 쓰는 중…';BR.text='';briefRender(); var tok=BR.token;
     api({action:'brief',day:day,force:force?1:'',user:me||'',_ms:90000}).then(function(r){
-      if(BR.token!==tok)return; var tx=r&&r.script; if(!tx)throw new Error('빈 응답');
-      try{localStorage.setItem(key,tx);}catch(e){} BR.text=tx; BR.chunks=briefChunks(tx); briefSpeak();
-    }).catch(function(e){ if(BR.token!==tok)return;
-      BR.err='제미나이 브리핑을 못 받아 일정 정보로 만든 기본 브리핑을 읽습니다 ('+((e&&e.message)||'오류').slice(0,60)+')';
-      BR.text=briefLocal(day); BR.chunks=briefChunks(BR.text); briefSpeak(); });
+      if(tok!==BR.token)return; if(!r||!r.script)throw new Error('빈 응답');
+      BR.text=r.script;BR.chunks=r.chunks&&r.chunks.length?r.chunks:briefChunks(r.script);
+      try{localStorage.setItem(key,JSON.stringify({text:BR.text,chunks:BR.chunks}));}catch(e){}
+      briefPlayAI();
+    }).catch(function(e){ if(tok!==BR.token)return;
+      BR.text=briefLocal(day);BR.chunks=briefChunks(BR.text);
+      briefFallback('제미나이 대본을 받지 못해 일정 정보로 만든 기본 브리핑을 기기 음성으로 읽습니다 ('+((e&&e.message)||'오류').slice(0,50)+')'); });
   }
   function briefAct(a,day){
     if(a==='play'||a==='redo'){briefStart(day,a==='redo');return;}
-    if(a==='pause'){BR.token++;BR.status='paused';try{speechSynthesis.cancel();}catch(e){}render();return;}
-    if(a==='resume'){briefSpeak();return;}
-    if(a==='stop'){BR.token++;BR.status=BR.text?'paused':'';BR.idx=0;try{speechSynthesis.cancel();}catch(e){}if(!BR.text)BR.day='';render();return;}
-    if(a==='text'){BR.show=!BR.show;render();return;}
-    if(a.charAt(0)==='r'){BR.rate=Number(a.slice(1));if(BR.status==='playing')briefSpeak();else render();}
+    if(a==='pause'){BR.token++;BR.status='paused';try{if(BR.mode==='ai')BR.au.pause();else speechSynthesis.cancel();}catch(e){}briefRender();return;}
+    if(a==='resume'){
+      if(BR.mode==='ai'&&BR.au&&BR.au.src&&BR.au.src.indexOf('blob:')===0&&BR.au.currentTime>0&&!BR.au.ended){var tok=++BR.token;BR.au.onended=function(){if(tok!==BR.token)return;BR.idx++;briefPlayAI();};BR.au.play();BR.status='playing';briefRender();}
+      else if(BR.mode==='ai')briefPlayAI(); else briefSpeakTTS(); return;}
+    if(a==='stop'){BR.token++;BR.idx=0;try{if(BR.au){BR.au.pause();BR.au.currentTime=0;}if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}BR.status=BR.text?'paused':'';if(!BR.text)BR.day='';briefRender();return;}
+    if(a==='text'){BR.show=!BR.show;briefRender();return;}
+    if(a.charAt(0)==='r'){BR.rate=Number(a.slice(1));if(BR.mode==='ai'&&BR.au)BR.au.playbackRate=BR.rate;else if(BR.status==='playing')briefSpeakTTS();briefRender();}
+  }
+  // 일정이 바뀌면 서버에서 대본·음성을 미리 만들어 둠
+  var BP={busy:false,q:[],t:0};
+  function briefPrepCheck(){
+    if(!S.data||!(S.data.itinerary||[]).length||!API)return;
+    var tk=todayKey(), ds=DAYS.slice(), start=tk?ds.indexOf(tk):0; if(start<0)return;
+    ds.slice(start).forEach(function(d,n){
+      var k=briefKey(d),pk='bprep_'+d,had=null; try{had=localStorage.getItem(pk);}catch(e){}
+      if(had===k||BP.q.indexOf(d)>=0)return;
+      if(!had&&n>1)return; // 처음엔 오늘·내일만, 그 뒤로는 바뀐 날만
+      if(!dayItems(d).length)return; BP.q.push(d);
+    });
+    briefPrepNext();
+  }
+  function briefPrepNext(){
+    if(BP.busy||!BP.q.length)return; var d=BP.q.shift(),k=briefKey(d); BP.busy=true;
+    api({action:'briefprep',day:d,user:me||'',_ms:300000}).then(function(r){ if(r&&(r.done||(r.n&&r.ready===r.n))){try{localStorage.setItem('bprep_'+d,k);}catch(e){}} })
+      .catch(function(){}).then(function(){BP.busy=false;setTimeout(briefPrepNext,1500);});
   }
   function mapBlock(dk){
     var sp=spots(dk); if(!sp.length) return '';
