@@ -172,6 +172,15 @@ window.onerror=function(m,s,l,c){try{if(/^Script error\.?$/i.test(String(m))&&!l
   .aiex{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.aiex button{border:1px solid var(--line);background:#fff;border-radius:16px;padding:6px 10px;font-size:12.5px}
   .info-img{width:100%;height:200px;object-fit:cover;border-radius:12px;background:#e9e5dc;display:block}
   .info-noimg{height:120px;border-radius:12px;background:linear-gradient(135deg,#e9eef6,#f3ead8);display:flex;align-items:center;justify-content:center;font-size:40px}
+  .gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;border-radius:12px;background:#111;scrollbar-width:none}
+  .gal::-webkit-scrollbar{display:none}
+  .gslide{flex:0 0 100%;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;min-height:220px;max-height:62vh}
+  .gslide img{max-width:100%;max-height:62vh;object-fit:contain;display:block}
+  .gbar{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:6px;font-size:13px;color:var(--sub)}
+  .gnav{border:1px solid #ddd;background:#fff;border-radius:50%;width:32px;height:32px;font-size:20px;line-height:1;cursor:pointer}
+  .gdots{display:flex;justify-content:center;gap:5px;margin-top:4px}
+  .gdots i{width:6px;height:6px;border-radius:50%;background:#ccc;display:block}
+  .gdots i.on{background:var(--ai)}
   .brief{background:linear-gradient(135deg,#eef3ff,#fff);border:1px solid #d6e0ff}
   .brief .go{margin:0}
   .go.ghost{background:#fff;color:var(--ai);border:1px solid #d6e0ff}
@@ -1207,10 +1216,26 @@ var PUBLIC = true;
   function photoUrl(id,w){return 'https://drive.google.com/thumbnail?id='+encodeURIComponent(id)+'&sz=w'+(w||1000);}
   function viewPhoto(id){
     var j=(S.data.journal||[]).filter(function(x){return String(x['사진']||'').indexOf(id)>=0;})[0]||{};
-    show('<img src="'+photoUrl(id,1600)+'" style="width:100%;border-radius:12px;background:#eee;min-height:200px" alt="">'+
-      '<div class="muted" style="margin-top:6px">'+esc(j['날짜']||'')+' '+esc(j['시간']||'')+' · '+esc(j['작성자']||'')+'</div>'+(j['글']?'<div style="margin-top:4px">'+esc(j['글'])+'</div>':'')+
-      '<div class="actions"><a class="btn ghost" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://drive.google.com/file/d/'+encodeURIComponent(id)+'/view">원본 보기</a><button class="btn" id="closeBtn">닫기</button></div>');
+    var ids=String(j['사진']||'').split(',').map(function(s){return s.trim();}).filter(function(s){return s&&!/^(data:|blob:|local)/.test(s);});
+    if(ids.indexOf(id)<0) ids=[id];
+    var at=ids.indexOf(id), n=ids.length;
+    show('<div class="gal" id="gal">'+ids.map(function(p,i){return '<div class="gslide"><img '+(Math.abs(i-at)<=1?'src':'data-src')+'="'+photoUrl(p,1600)+'" alt=""></div>';}).join('')+'</div>'+
+      (n>1?'<div class="gbar"><button class="gnav" id="gPrev" aria-label="이전">‹</button><span id="gCount">'+(at+1)+' / '+n+'</span><button class="gnav" id="gNext" aria-label="다음">›</button></div>'+
+        '<div class="gdots">'+ids.map(function(p,i){return '<i'+(i===at?' class="on"':'')+'></i>';}).join('')+'</div>':'')+
+      '<div class="muted" style="margin-top:6px">'+esc(j['날짜']||'')+' '+esc(j['시간']||'')+' · '+esc(j['작성자']||'')+(n>1?' · 사진 '+n+'장, 옆으로 넘겨 보세요':'')+'</div>'+(j['글']?'<div style="margin-top:4px;white-space:pre-wrap">'+esc(j['글'])+'</div>':'')+
+      '<div class="actions"><a class="btn ghost" id="gOrig" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://drive.google.com/file/d/'+encodeURIComponent(ids[at])+'/view">원본 보기</a><button class="btn" id="closeBtn">닫기</button></div>');
     $('closeBtn').onclick=hide;
+    var g=$('gal'); if(!g) return;
+    var cur=at;
+    function load(i){var im=g.children[i]&&g.children[i].querySelector('img[data-src]');if(im){im.src=im.getAttribute('data-src');im.removeAttribute('data-src');}}
+    function mark(i){ if(i===cur&&$('gCount')&&$('gCount').textContent.indexOf((i+1)+' /')===0)return; cur=i; load(i-1);load(i);load(i+1);
+      if($('gCount'))$('gCount').textContent=(i+1)+' / '+n; var ds=document.querySelectorAll('.gdots i'); Array.prototype.forEach.call(ds,function(d,k){d.className=k===i?'on':'';});
+      var o=$('gOrig'); if(o)o.href='https://drive.google.com/file/d/'+encodeURIComponent(ids[i])+'/view'; }
+    function go(i){i=Math.max(0,Math.min(n-1,i)); g.scrollTo({left:i*g.clientWidth,behavior:'smooth'}); mark(i);}
+    requestAnimationFrame(function(){ g.scrollLeft=at*g.clientWidth; });
+    var tm=null; g.addEventListener('scroll',function(){clearTimeout(tm);tm=setTimeout(function(){mark(Math.round(g.scrollLeft/Math.max(1,g.clientWidth)));},60);},{passive:true});
+    if($('gPrev'))$('gPrev').onclick=function(){go(cur-1);};
+    if($('gNext'))$('gNext').onclick=function(){go(cur+1);};
   }
   function resizeImg(file,max){
     return new Promise(function(res,rej){
